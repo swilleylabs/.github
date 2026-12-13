@@ -1,0 +1,11 @@
+name: Factory setup
+description: Installs what this repository's build needs, before an agent builds or tests it.
+
+# The factory's workflows run this after checking out the repository, when the file exists.
+# Replace these steps with your stack's setup. Pin each action to a commit SHA.
+runs:
+  using: composite
+  steps:
+    - name: Nothing to set up
+      shell: bash
+      run: echo "Replace this step with the repository's setup (SDKs, tools)."

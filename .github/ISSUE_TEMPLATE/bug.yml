@@ -1,0 +1,42 @@
+name: Bug
+description: Something behaves differently from what it should.
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - host
+        - abstractions
+        - example modules
+        - factory / CI
+        - docs / standards
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Usually "a test reproduces the bug and now passes", plus anything else that must hold.
+      value: |
+        - [ ] A test reproduces the bug and passes after the fix
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Logs, versions, suspected cause.

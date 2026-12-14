@@ -112,8 +112,11 @@ jobs:
                issue with your questions and stop without opening a pull request.
             4. Make the smallest change that satisfies every acceptance criterion. Match nearby code.
                Add tests for each acceptance criterion; for a bug, write the failing test first.
-            5. Run, and fix until all pass:
+            5. Always run every one of these commands, in order, after your last change, and fix until all
+               pass. Run them even when the change touches only docs or config: never skip one or decide it
+               isn't needed. If a command can't run at all, don't push; say which one and why in a comment.
             ${{ inputs.verify }}
+               In the pull request description, list each command you ran and its result.
             6. Commit with Conventional Commit messages and push your branch.
             7. Open a pull request with gh pr create. The title is a Conventional Commit. The body follows
                the pull request template and starts with "Closes #${{ github.event.issue.number }}".

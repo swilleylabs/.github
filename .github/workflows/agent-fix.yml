@@ -84,13 +84,15 @@ jobs:
 
           owner=$(jq -s 'add' \
             <(records "pulls/$PR/comments" '[.[] | select(.user.login == $o and .created_at > $s)
-                | { heading: "\(.path):\(.line // .original_line)", body }]') \
+                | { heading: "\(.path):\(.line // .original_line) (comment id \(.id))", body, id }]') \
             <(records "pulls/$PR/reviews" '[.[] | select(.user.login == $o and .submitted_at > $s and .body != "")
                 | { heading: "Review (\(.state))", body }]') \
             <(records "issues/$PR/comments" '[.[] | select(.user.login == $o and .created_at > $s)
                 | { heading: "Comment", body }]'))
           reviewer=$(records "pulls/$PR/comments" '[.[] | select(.user.login == "claude[bot]")
-                | { heading: "\(.path):\(.line // .original_line)", body }]')
+                | { heading: "\(.path):\(.line // .original_line) (comment id \(.id))", body, id }]')
+          # The inline comments the fixer may reply to.
+          { jq -r '.[] | .id // empty' <<< "$owner"; jq -r '.[] | .id // empty' <<< "$reviewer"; } > "$RUNNER_TEMP/thread-ids.txt"
 
           count=$(jq 'length' <<< "$owner")
           as_markdown='.[] | "### \(.heading)\n\(.body)\n"'
@@ -123,6 +125,7 @@ jobs:
         uses: ./.github/actions/factory-setup
 
       - name: Address the maintainer's feedback
+        id: agent
         if: steps.feedback.outputs.count != '0'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -147,12 +150,48 @@ jobs:
             ${{ inputs.verify }}
             5. Commit with Conventional Commit messages and push to this pull request's branch.
             6. Post one pull request comment listing each request and what you did about it.
+            When you finish, return one entry in "replies" for each inline comment (those with a comment
+            id in the file) that you acted on: its comment_id, "fixed" or "not_changed", and a one-line
+            note on what you did or why not. The workflow posts these as replies in the comment threads.
 
             Never approve or merge pull requests, and never change files under .github/.
           claude_args: |
             --max-turns 150
+            --json-schema '{"type":"object","properties":{"replies":{"type":"array","items":{"type":"object","properties":{"comment_id":{"type":"integer"},"outcome":{"type":"string","enum":["fixed","not_changed"]},"note":{"type":"string"}},"required":["comment_id","outcome","note"]}}},"required":["replies"]}'
             --allowedTools "Read,Glob,Grep,Edit,Write,${{ inputs.allowed-tools }},Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
             --disallowedTools "Bash(gh pr merge:*),Bash(gh pr review:*),Edit(.github/**),Write(.github/**)"
+
+      # Replies in each inline comment's thread with what the fixer did, so the reviewer can see it
+      # next to the comment. The agent only lists comment IDs and notes; this step posts them, and
+      # only to the comments it was given.
+      - name: Reply in the review threads
+        if: success() && steps.agent.outputs.structured_output != ''
+        continue-on-error: true   # a missing reply mustn't fail a fix that was pushed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLIES: ${{ steps.agent.outputs.structured_output }}
+          IDS: ${{ runner.temp }}/thread-ids.txt
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/$BRANCH" --jq .commit.sha)
+          changes="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${HEAD_SHA:0:12}...${head:0:12}"
+          jq -c '.replies[]?' <<< "$REPLIES" | while read -r reply; do
+            id=$(jq -r '.comment_id' <<< "$reply")
+            if ! grep -qx "$id" "$IDS"; then echo "Skipping comment $id: not one the fixer was given"; continue; fi
+            note=$(jq -r '.note' <<< "$reply")
+            case "$(jq -r '.outcome' <<< "$reply")" in
+              fixed)
+                if [[ "$head" != "$HEAD_SHA" ]]; then body="**Fixed** in [${head:0:7}]($changes): $note"
+                else body="**Fixed:** $note"; fi ;;
+              *) body="**Not changed:** $note" ;;
+            esac
+            # Replies go to the thread's first comment; GitHub doesn't accept a reply to a reply.
+            top=$(gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$id" --jq '.in_reply_to_id // .id')
+            gh api -X POST "repos/$GITHUB_REPOSITORY/pulls/$PR/comments/$top/replies" -f body="$body" >/dev/null
+            echo "Replied to comment $id"
+          done
 
       - name: Fail if the fixer changed nothing and said nothing
         if: success() && steps.feedback.outputs.count != '0'

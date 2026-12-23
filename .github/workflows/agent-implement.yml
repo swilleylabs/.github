@@ -90,6 +90,15 @@ jobs:
             --max-turns 40
             --allowedTools "Read,Glob,Grep,Bash(gh issue view:*),Bash(gh issue comment:*)"
 
+      # In tag mode (track_progress below) the action fetches the default branch before it sets up its own
+      # git credentials, which fails in a private repository. Give origin the read-only workflow token for
+      # that fetch; the action then replaces this URL with one for the app's token, before the agent starts.
+      - name: Let the action fetch from a private repository
+        if: env.TRIGGER_LABEL == 'agent:ready'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git remote set-url origin "https://x-access-token:$GH_TOKEN@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY.git"
+
       - name: Implement
         if: env.TRIGGER_LABEL == 'agent:ready'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
